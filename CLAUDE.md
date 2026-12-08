@@ -36,7 +36,7 @@ manifest `background.autostart` stays **false** (the person turns it on in Setti
   content.
 - **Client** for PHP apps = `client/XeWidget.php` (one file apps copy; needs phpxe-desktop's `LocalApi`). Keep it in
   step with the API and the README table.
-- Tests (must stay green): `composer test` (tests/run.php: temp databases, `Clock::$now`, `Widgets::$fetch`,
+- Tests (must stay green): `composer test` (compiles pages/ first, then tests/run.php: temp databases, `Clock::$now`, `Widgets::$fetch`,
   `Launcher::$start/$userDir/$systemDir`, then the real router under `php -S` with the client through a written
   advert). Browser checks: README "Working on it" (no router script: `php -S … -t public`) + Playwright; check light
   and dark. The built app: `phpxe-desktop build . -o /tmp/x`, run with `--background` under xvfb-run + dbus-launch.
