@@ -23,6 +23,15 @@ keeps the rules.
 
 It's a [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop) app (PHP 8.2, SQLite, a plain-JS page).
 
+## Apps with widgets
+
+| App | Widget | What it shows |
+|-----|--------|---------------|
+| [xe-deploy](https://github.com/acidtumbleweed/xe-deploy) | **To push** (html) | projects with commits not on their remote, a branch with no upstream, or uncommitted changes |
+| [xe-tube](https://github.com/acidtumbleweed/xe-tube) | **For you** (slides) | a slideshow of videos it picked for you, with their pictures (never anything adult) |
+
+Each copies `client/XeWidget.php` into its own `lib/` and sends when what it shows changes, while it runs.
+
 ## The rules
 
 What xe-widget enforces, whatever an app sends:
