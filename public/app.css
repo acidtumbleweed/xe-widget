@@ -135,3 +135,22 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .toast.bad { border-color: var(--bad); }
 
 @media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
+
+/* a widget in its own window on the desktop (pages/widget.html): the window is the card */
+html:has(.desk), html:has(.desk) body { background: var(--tile); overflow: hidden; }
+.desk { position: fixed; inset: 0; border-radius: 0; box-shadow: none; }
+.desk-body { position: absolute; inset: 0; }
+.desk .handle { position: absolute; z-index: 4; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 2px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); border-bottom: 1px solid var(--line); opacity: 0; transition: opacity 0.15s; }
+.desk:hover .handle, .desk:focus-within .handle, .desk:has(.menu:not([hidden])) .handle { opacity: 1; }
+.desk .handle .grip { cursor: grab; padding: 0 6px; color: var(--muted); user-select: none; }
+.desk .handle .name { flex: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; user-select: none; }
+.desk .handle .more { padding: 0 8px; line-height: 20px; background: none; border-color: transparent; }
+.desk .menu { position: absolute; z-index: 5; inset: 30px 4px auto 4px; max-height: calc(100% - 34px); overflow: auto; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); }
+.desk .menu-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; }
+.desk .menu-row > span { color: var(--muted); margin-right: 2px; }
+.desk .menu-row button, .desk .menu-row select { padding: 1px 6px; font-size: 12px; }
+.desk .menu-item { text-align: left; padding: 4px 8px; font-size: 12.5px; background: none; border-color: transparent; }
+.desk .menu-item:hover { background: var(--raise); }
+.desk .flash { position: absolute; z-index: 6; left: 6px; right: 6px; bottom: 6px; padding: 6px 8px; font-size: 12px; border-radius: 8px; background: var(--raise); border: 1px solid var(--bad); }

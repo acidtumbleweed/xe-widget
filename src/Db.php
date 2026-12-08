@@ -9,7 +9,7 @@ namespace XeWidget;
  */
 final class Db
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
     private \SQLite3 $db;
 
     public function __construct(string $file)
@@ -74,6 +74,13 @@ final class Db
                 );
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 SQL);
+        }
+        if ($have < 2)
+        {
+            // Widgets live on the desktop, each in a window of its own: where its top left corner is (NULL = not
+            // placed yet: Desk::Place finds it a free spot).
+            $this->db->exec('ALTER TABLE placements ADD COLUMN x INTEGER');
+            $this->db->exec('ALTER TABLE placements ADD COLUMN y INTEGER');
         }
         $this->db->exec('PRAGMA user_version = ' . self::VERSION);
         $this->db->exec('COMMIT');

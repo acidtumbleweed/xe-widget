@@ -2,7 +2,7 @@
 
 A phpxe-desktop app (README.md has what it does, the rules and the API): a board where the person places widgets
 that apps of the same OS user offer. PHP 8.2+, phpxe templates (pages/, components/ → build/ by `composer build`), one
-plain JS module (public/js/board.js), SQLite through the `sqlite3` extension (`Db`; the bundled static PHP has no
+plain JS modules (public/js/board.js = the main window, widget.js = a widget's own window, tile.js = drawing for both), SQLite through the `sqlite3` extension (`Db`; the bundled static PHP has no
 pdo_sqlite). No Composer packages beyond phpxe + phpxe-desktop. Core app: phpxe-desktop's install.sh installs it;
 manifest `background.autostart` stays **false** (the person turns it on in Settings: `Desktop::Autostart`).
 
@@ -10,16 +10,23 @@ manifest `background.autostart` stays **false** (the person turns it on in Setti
   + the app's own key (`X-Xe-Widget-Key`, sha256 in `apps.key_hash`). `/api/*` = the window: POSTs need
   `X-Xe-Widget: 1` and a local Host. Never let one reach the other. `XEWIDGET_OPEN_API` exists only outside
   phpxe-desktop.
+- **Widgets live on the desktop**: each placement is its own phpxe-desktop window (`Desk::Sync`: `window.open` with
+  `desktop`, `transparent` false (see-through windows draw black without a compositor), label `w-<id>`, page /w/{id} =
+  pages/widget.html + public/js/widget.js; x/y in `placements`, free spot by `Desk::Place`, size = cells × `cell` + GAP).
+  Sync runs at `/start` (manifest `background.onStart`), on GET /api/board and after every change that adds, removes or
+  hides a widget; `Fit` after a size change. The handle drags with `phpxe.window.drag`, `window.moved` → POST move.
+  Manifest `window.backend` x11 (Wayland can't place or keep windows below). Drawing is shared: public/js/tile.js.
+  Tests replace the window calls with `Desk::$windows`. Without phpxe-desktop the main window's board is all there is.
 - **Apps offer, the person places.** Only `/api` changes the board (`Board`: placements = order + a size from the
   widget's `sizes`; packed by the CSS grid, `grid-auto-flow: dense`); apps only declare widgets in their hello
   (`Widgets::Declaration`/`Declare`) and send content (`Widgets::Push`, or `PullDue` reads a `source` on the app's own
   local API while placed and the app runs). Pending/blocked apps' widgets never show (`Board::View` filters on
   `allowed`). A rule = a constant in `Widgets`/`Board` + its check + the README "The rules" table.
-- **Widget content is untrusted.** html widgets: `Widgets::Content` refuses `<meta http-equiv>`/`<base>`; board.js
+- **Widget content is untrusted.** html widgets: `Widgets::Content` refuses `<meta http-equiv>`/`<base>`; tile.js
   `frameDoc()` puts `Board::FRAME_POLICY` FIRST (a later policy can only tighten) and shows it in
   `<iframe sandbox="allow-scripts">` (never add allow-same-origin, allow-popups, allow-forms or allow-top-navigation);
   the page's own header `frame-src 'none'` stops frames navigating anywhere (srcdoc isn't covered by it), and a frame
-  that loads again is reset, then stopped. Slides are drawn by board.js with textContent; pictures only
+  that loads again is reset, then stopped. Slides are drawn by tile.js with textContent; pictures only
   `data:image/(png|jpeg|gif|webp)`. Every app string in the window goes through `el()` (textContent), never innerHTML.
   The page itself has no script-src policy because srcdoc frames inherit it (their inline scripts must run).
 - **Opening an app**: the one action a widget may ask for (`postMessage({xeWidget: 'open'})`, accepted only when

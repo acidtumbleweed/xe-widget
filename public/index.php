@@ -9,11 +9,13 @@
  *   POST /v1/widgets/{name}   the widget's content: {html, css?} or {slides: [{title, text, image, open}], interval?}
  *   Apps send their key in X-Xe-Widget-Key (from their hello). Answers are JSON; errors {error: {type, message}}.
  *
- * For the window:
- *   GET  /                       the board (drawn by js/board.js)
- *   GET  /api/board, /api/apps, /api/settings
- *   POST /api/board/add {widget, size?}, /api/board/order {ids}, /api/placements/{id}/remove|size|slides|open,
- *        /api/apps/{id}/status|delete, /api/settings {columns?, cell?, autostart?}
+ * For the windows:
+ *   GET  /                       the manager: what's on the desktop, the apps, the settings (drawn by js/board.js)
+ *   GET  /w/{id}                 one widget, in its own window on the desktop (js/widget.js)
+ *   GET  /start                  phpxe-desktop's background.onStart: opens every widget's window (Desk::Sync)
+ *   GET  /api/board, /api/apps, /api/settings, /api/placements/{id}
+ *   POST /api/board/add {widget, size?}, /api/board/order {ids}, /api/placements/{id}/remove|size|slides|open|move|place,
+ *        /api/apps/{id}/status|delete, /api/settings {columns?, cell?, autostart?}, /api/screen {x, y, width, height}
  *   POSTs need header X-Xe-Widget: 1 and a local Host.
  *
  * Outside phpxe-desktop (php -S, for working on the page), XEWIDGET_DATA picks the data folder and XEWIDGET_OPEN_API=1
@@ -28,6 +30,7 @@ use XeWidget\ApiError;
 use XeWidget\Apps;
 use XeWidget\Board;
 use XeWidget\Db;
+use XeWidget\Desk;
 use XeWidget\Launcher;
 use XeWidget\Widgets;
 
@@ -62,6 +65,7 @@ $db = new Db("$dataDir/widget.sqlite");
 $widgets = new Widgets($db);
 $apps = new Apps($db, $widgets);
 $board = new Board($db);
+$desk = new Desk($db, $board, $desktop);
 
 /** The tray's tooltip (how many widgets are on the board) and whether it asks for attention (an app waiting). */
 $tray = function () use ($desktop, $apps, $board) {
@@ -122,10 +126,18 @@ if ($method === 'GET')
 {
     switch (true)
     {
+        case $path === '/start':
+            // The launcher asks for this once it's up (manifest background.onStart), with or without a window.
+            $widgets->PullDue();
+            $desk->Sync();
+            $tray();
+            json_out(['ok' => true]);
         case $path === '/api/board':
             $widgets->PullDue();
+            $desk->Sync();
             $tray();
             json_out([
+                'desktop' => $desktop,
                 'settings' => $board->Settings(),
                 'board' => $board->View(),
                 'available' => $board->Available(),
@@ -133,6 +145,14 @@ if ($method === 'GET')
                 'frame_policy' => Board::FRAME_POLICY,
                 'limits' => ['sizes' => Widgets::SIZES, 'min_interval' => Widgets::MIN_INTERVAL, 'max_interval' => Widgets::MAX_INTERVAL, 'max_on_board' => Board::MAX_ON_BOARD],
             ]);
+        case ($id = $routeId('~^/api/placements/(\d+)$~')) !== null:
+            // One widget's window: what it shows, while its app is allowed (else it closes).
+            $widgets->PullDue(1);
+            foreach ($board->View() as $p)
+                if ($p['id'] === $id)
+                    json_out(['placement' => $p, 'settings' => $board->Settings(), 'frame_policy' => Board::FRAME_POLICY,
+                        'limits' => ['min_interval' => Widgets::MIN_INTERVAL, 'max_interval' => Widgets::MAX_INTERVAL]]);
+            json_out(['error' => 'That widget isn\'t on the desktop.'], 404);
         case $path === '/api/apps':
             json_out(['apps' => array_map(fn($a) => $a + ['installed' => Launcher::File($a['slug']) !== null], $apps->List())]);
         case $path === '/api/settings':
@@ -144,9 +164,11 @@ if ($method === 'GET')
         case str_starts_with($path, '/api/'):
             json_out(['error' => 'No such thing.'], 404);
     }
-    if ($path !== '/')
+    $page = $path === '/' ? 'index' : (preg_match('~^/w/\d+$~', $path) ? 'widget' : null);
+    if ($page === null)
         json_out(['error' => 'No such thing.'], 404);
-    $tray();
+    if ($page === 'index')
+        $tray();
     if (!is_file(dirname(__DIR__) . '/build/index.php'))
     {
         http_response_code(500);
@@ -157,7 +179,7 @@ if ($method === 'GET')
     // Frames on the board may never load an address (widgets are srcdoc drawings, which this doesn't cover): a widget
     // that sets location or follows a link goes nowhere. Widgets' frames inherit this; their own policy does the rest.
     header("Content-Security-Policy: frame-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none'");
-    (new AssemblyLoader(dirname(__DIR__) . '/build', new PhpImporter()))->Context('index')->Execute();
+    (new AssemblyLoader(dirname(__DIR__) . '/build', new PhpImporter()))->Context($page)->Execute();
     exit;
 }
 
@@ -173,6 +195,7 @@ if ($method === 'POST' && str_starts_with($path, '/api/'))
         {
             case $path === '/api/board/add':
                 $id = $board->Add((int)($b['widget'] ?? 0), isset($b['size']) && $b['size'] !== '' ? (string)$b['size'] : null);
+                $desk->Sync();
                 $tray();
                 json_out(['ok' => true, 'id' => $id]);
             case $path === '/api/board/order':
@@ -180,10 +203,25 @@ if ($method === 'POST' && str_starts_with($path, '/api/'))
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/placements/(\d+)/remove$~')) !== null:
                 $board->Remove($id);
+                $desk->Sync();
                 $tray();
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/placements/(\d+)/size$~')) !== null:
                 $board->Resize($id, (string)($b['size'] ?? ''));
+                $desk->Fit($id);
+                json_out(['ok' => true]);
+            case ($id = $routeId('~^/api/placements/(\d+)/move$~')) !== null:
+                // Where the person dragged its window (the window says so after a move).
+                if (!is_numeric($b['x'] ?? null) || !is_numeric($b['y'] ?? null))
+                    throw new \InvalidArgumentException('Where to? {x, y}');
+                $desk->Move($id, (int)$b['x'], (int)$b['y']);
+                json_out(['ok' => true]);
+            case ($id = $routeId('~^/api/placements/(\d+)/place$~')) !== null:
+                // Back to a free spot (a widget lost off the screen).
+                $desk->Replace($id);
+                json_out(['ok' => true]);
+            case $path === '/api/screen':
+                $desk->SetScreen($b);
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/placements/(\d+)/slides$~')) !== null:
                 $interval = isset($b['interval']) && $b['interval'] !== '' && $b['interval'] !== null ? (int)$b['interval'] : null;
@@ -198,14 +236,18 @@ if ($method === 'POST' && str_starts_with($path, '/api/'))
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/apps/(\d+)/status$~')) !== null:
                 $apps->SetStatus($id, (string)($b['status'] ?? ''));
+                $desk->Sync();
                 $tray();
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/apps/(\d+)/delete$~')) !== null:
                 $apps->Delete($id);
+                $desk->Sync();
                 $tray();
                 json_out(['ok' => true]);
             case $path === '/api/settings':
                 $board->SetSettings($b);
+                if (isset($b['cell']))
+                    $desk->FitAll();
                 if (array_key_exists('autostart', $b) && $desktop)
                     Desktop::Autostart((bool)$b['autostart']);
                 json_out(['ok' => true]);

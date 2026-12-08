@@ -10,6 +10,7 @@ use XeWidget\Apps;
 use XeWidget\Board;
 use XeWidget\Clock;
 use XeWidget\Db;
+use XeWidget\Desk;
 use XeWidget\Launcher;
 use XeWidget\Widgets;
 use XeWidget\Client\XeWidget;
@@ -341,6 +342,75 @@ test('launcher: only an installed window app, found by its own id', function () 
 
 // region over HTTP, with the client
 
+test('desk: each widget a window of its own, at a free spot, opened and closed with the board', function () {
+    [$db, $apps, , $board] = fresh();
+    $calls = [];
+    $open = [];
+    Desk::$windows = function (string $cmd, array $args) use (&$calls, &$open) {
+        $calls[] = [$cmd, $args];
+        if ($cmd === 'window.list')
+            return array_map(fn($l) => ['label' => $l, 'desktop' => $l !== 'main'], ['main', ...array_keys($open)]);
+        if ($cmd === 'window.open')
+            $open[$args['label']] = $args;
+        if ($cmd === 'window.close')
+            unset($open[$args['label']]);
+        return null;
+    };
+    try
+    {
+        $desk = new Desk($db, $board, false);
+        $desk->SetScreen(['x' => 0, 'y' => 0, 'width' => 1000, 'height' => 600]);
+        rejected(fn() => $desk->SetScreen(['x' => 0, 'y' => 0, 'width' => 'wide', 'height' => 600]), 'screen');
+        $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => [['name' => 'a', 'sizes' => ['1x1', '2x1']], ['name' => 'b', 'sizes' => ['2x2']]]], null);
+        $apps->SetStatus($r['app']['id'], 'allowed');
+        $ids = array_map(fn($w) => $board->Add($w['id']), $board->Available());
+        same([170, 170], $desk->Pixels('1x1'));
+        same([352, 170], $desk->Pixels('2x1'));
+        $desk->Sync();
+        same(['w-' . $ids[0], 'w-' . $ids[1]], array_keys($open));
+        $a = $open['w-' . $ids[0]];
+        $b = $open['w-' . $ids[1]];
+        same([true, false, "/w/{$ids[0]}", 170, 170, 1000 - Desk::MARGIN - 170, Desk::MARGIN], [$a['desktop'], $a['transparent'], $a['url'], $a['width'], $a['height'], $a['x'], $a['y']]);
+        ok($b['y'] >= $a['y'] + 170 + Desk::GAP || $b['x'] + $b['width'] + Desk::GAP <= $a['x'], 'the second doesn\'t overlap the first');
+        same(352, $b['width']);
+        // A second sync opens nothing twice; where the person drags one is kept.
+        $calls = [];
+        $desk->Sync();
+        same(['window.list'], array_column($calls, 0));
+        $desk->Move($ids[0], 10, 20);
+        same(['x' => 10, 'y' => 20], $db->One('SELECT x, y FROM placements WHERE id = ?', [$ids[0]]));
+        rejected(fn() => $desk->Move($ids[0], 999999, 0), 'too far');
+        // Another size: its window follows.
+        $board->Resize($ids[0], '2x1');
+        $calls = [];
+        $desk->Fit($ids[0]);
+        same([['window.setSize', ['label' => 'w-' . $ids[0], 'width' => 352, 'height' => 170]]], $calls);
+        // Lost off the screen: back to a free spot.
+        $calls = [];
+        $desk->Replace($ids[0]);
+        same('window.move', $calls[0][0]);
+        ok($calls[0][1]['x'] > 10, 'back on the right-hand side');
+        // Off the board, or its app blocked: its window closes; allowed again: it opens where it was.
+        $board->Remove($ids[1]);
+        $desk->Sync();
+        same(['w-' . $ids[0]], array_keys($open));
+        $apps->SetStatus($r['app']['id'], 'blocked');
+        $desk->Sync();
+        same([], array_keys($open));
+        $apps->SetStatus($r['app']['id'], 'allowed');
+        $desk->Sync();
+        same(['w-' . $ids[0]], array_keys($open));
+        // Outside phpxe-desktop (no windows to call) it does nothing and never throws.
+        Desk::$windows = fn() => throw new \RuntimeException('no control socket');
+        $desk->Sync();
+        $desk->Fit($ids[0]);
+    }
+    finally
+    {
+        Desk::$windows = null;
+    }
+});
+
 test('http: the router, the window\'s door and the client', function () {
     global $tmp;
     $port = 18000 + getmypid() % 1000;
@@ -408,6 +478,20 @@ test('http: the router, the window\'s door and the client', function () {
         same([401, 'unknown_app'], [$status, $err['error']['type']]);
         [$status] = $call('POST', "/api/placements/{$board['board'][0]['id']}/open", [], ['X-Xe-Widget: 1']);
         same(422, $status, 'not installed here: it says so');
+        // Each widget's own window: its page, what it shows, where it's put.
+        $pid = $board['board'][0]['id'];
+        $page = @file_get_contents("$base/w/$pid");
+        ok(str_contains((string)$page, 'js/widget.js'), 'the widget page');
+        ok(str_contains(implode("\n", $http_response_header), "frame-src 'none'"), 'under the page policy');
+        [$status, $one] = $call('GET', "/api/placements/$pid");
+        same([200, '<b>9:41</b>', Board::FRAME_POLICY], [$status, $one['placement']['content']['html'], $one['frame_policy']]);
+        same(404, $call('GET', '/api/placements/999')[0]);
+        same(200, $call('POST', "/api/placements/$pid/move", ['x' => 40, 'y' => 60], ['X-Xe-Widget: 1'])[0]);
+        same(422, $call('POST', "/api/placements/$pid/move", ['x' => 'left'], ['X-Xe-Widget: 1'])[0]);
+        same(200, $call('POST', '/api/screen', ['x' => 0, 'y' => 0, 'width' => 1280, 'height' => 800], ['X-Xe-Widget: 1'])[0]);
+        same(422, $call('POST', '/api/screen', ['x' => 0, 'y' => 0, 'width' => 10, 'height' => 800], ['X-Xe-Widget: 1'])[0]);
+        same([200, ['ok' => true]], $call('GET', '/start'));
+        same(404, $call('GET', '/w/abc')[0]);
         [$status, $page] = $call('GET', '/api/nothing');
         same(404, $status);
     }

@@ -1,18 +1,29 @@
 # xe-widget
 
-A board of widgets your apps offer: a clock, the projects you haven't pushed, a slideshow of what to watch next. Apps
-decide what a widget **shows**; you decide **which** widgets are on the board, **where** and **how big**. xe-widget
-keeps the rules.
+Widgets on your desktop, offered by your apps: a clock, the projects you haven't pushed, a slideshow of what to watch
+next. Each sits on the desktop like an OS widget: a small window of its own, under your other windows, on every
+workspace, out of the taskbar. Apps decide what a widget **shows**; you decide **which** widgets are on the desktop,
+**where** and **how big**. xe-widget keeps the rules.
 
 - **Apps offer, you place.** An app that works with xe-widget offers its widgets when it runs. Nothing shows until you
-  allow the app (under **Apps**); then **＋ Add a widget** puts one on the board. **Arrange** lets you drag widgets
-  into another order, pick a size from the ones the widget comes in, slow down or pause a slideshow, or take a
-  widget off. Block an app and its widgets disappear; allow it again and they're back where they were.
+  allow the app (under **Apps**); then **＋ Add a widget** puts one on the desktop, at a free spot down the right-hand
+  side. Point at a widget and a handle shows at its top: drag it by the grip (or its name) to put it anywhere, and its
+  **⋯** menu picks a size from the ones the widget comes in, slows down or pauses a slideshow, opens its app or
+  xe-widget, or takes it off. It stays where you left it, start after start. xe-widget's own window shows them all at
+  once (**Arrange** does the same there, and **⌖** brings back one lost off the screen). Block an app and its widgets
+  disappear; allow it again and they're back where they were.
 - **A widget is a drawing, nothing more.** It can't go online, read your files, reach the app that sent it, other
   apps or xe-widget itself. The one thing it may do is ask to **open its own app** (a click on it).
 - **Yours to start.** xe-widget comes with phpxe-desktop as a core app, but it starts at sign-in only if you tick
-  that in its **Settings**. It lives in the tray: closing the window keeps it running (and apps keep sending), Quit
-  from the tray stops it. Where the desktop has no tray, the window stays open, minimised.
+  that in its **Settings**; started at sign-in, it opens only the widgets. It lives in the tray: closing its window
+  keeps the widgets on the desktop (and apps keep sending), Quit from the tray takes them away. Where the desktop has
+  no tray, the window stays open, minimised.
+- **On X11 (and XWayland).** Wayland doesn't let an app place its windows or keep them under others, so xe-widget
+  asks for X11 (`window.backend`); GNOME and KDE on Wayland run it through XWayland.
+
+![Two widgets on the desktop: a clock at the bottom left, a slideshow on the right](docs/screenshots/desktop.png)
+
+xe-widget's own window shows everything on the desktop at once:
 
 ![The board: a slideshow from xe-tube, two clocks and xe-deploy's list of projects to push](docs/screenshots/board.png)
 
@@ -38,7 +49,7 @@ What xe-widget enforces, whatever an app sends:
 
 | | |
 |---|---|
-| Where | The board is a grid of square cells (2 to 8 columns, 100 to 320 pixels; Settings). Widgets are packed in the order you give them: no gaps, no overlaps. Only you move, resize, add and remove them. |
+| Where | Each widget is a window on the desktop, sized in square cells (100 to 320 pixels; Settings) with 12 pixels between cells: a 2 × 1 widget at 170 pixels is 352 × 170. A new one goes to the first free spot down the right-hand side of the screen; after that it's where you drag it. Only you move, resize, add and remove them. Without phpxe-desktop (`php -S`), xe-widget's own window is a board: a grid of 2 to 8 columns, packed in the order you give. |
 | Sizes | `1x1 2x1 1x2 2x2 3x1 3x2 4x1 4x2 4x3` (columns × rows). A widget comes in the sizes its app lists; you pick among them. |
 | How many | Up to 20 widgets per app, 40 on the board. |
 | What it sends | An html widget up to 256 KB (its CSS up to 64 KB); a slideshow up to 20 slides, each picture a PNG, JPEG, GIF or WebP inside it (a `data:` URL) of up to 192 KB. No `<meta http-equiv>` and no `<base>`. |
@@ -128,7 +139,8 @@ file (`.github/workflows/release.yml`, `bin/release.sh`).
 | `src/Apps.php` | Apps, their keys and status. |
 | `src/Widgets.php` | What apps declare, the content rules, pushing and reading widgets. |
 | `src/Board.php` | Placements, order, sizes, slideshow speed, the grid's settings, the frame policy. |
+| `src/Desk.php` | The desktop: a window per widget (`Sync`), sizes in pixels, free spots, where they were dragged. |
 | `src/Launcher.php` | Opening a widget's app from its install record. |
 | `src/Db.php`, `src/Clock.php`, `src/ApiError.php` | SQLite (`widget.sqlite` in the data folder), the time, errors for apps. |
-| `pages/`, `components/`, `public/js/board.js`, `public/app.css` | The window. |
+| `pages/`, `components/`, `public/js/board.js`, `public/app.css` | xe-widget's window (`index`) and each widget's (`widget`, `public/js/widget.js`); `public/js/tile.js` draws a widget for both. |
 | `client/XeWidget.php` | The client for PHP apps. |
