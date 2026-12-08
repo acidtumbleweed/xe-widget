@@ -2,7 +2,7 @@
 // and the settings. Everything comes from /api (see public/index.php). Inside phpxe-desktop each placed widget is also
 // a window of its own on the desktop (js/widget.js); outside it (php -S) this board is the only place they show.
 
-import { el, get, post, drawHtml, drawSlides } from './tile.js';
+import { el, get, post, drawHtml, drawSlides, waitingNote } from './tile.js';
 
 const qs = (sel, root = document) => root.querySelector(sel);
 const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -95,7 +95,7 @@ function makeTile(p) {
   const tile = el('div', { class: 'tile', 'data-id': String(p.id), style: `--w:${Math.min(w, state.settings.columns)};--h:${h}` });
   const t = { el: tile, key: tileKey(p) };
   tile.append(arrangeBar(p));
-  if (!p.content) tile.append(el('div', { class: 'waiting', text: `${p.widget.label}: waiting for ${p.widget.app_name} to send something. It does when it runs.` }));
+  if (!p.content) tile.append(waitingNote(p, () => openApp(p)));
   else if (p.widget.kind === 'slides') Object.assign(t, drawSlides(tile, p, { open: openApp, held: () => arranging }));
   else Object.assign(t, drawHtml(tile, p, state.frame_policy));
   tile.append(el('span', { class: 'who', text: `${p.widget.app_name} · ${when(p.widget.updated)}` }));
@@ -240,8 +240,9 @@ async function loadApps() {
   let data;
   try { data = await get('/api/apps'); } catch (e) { box.replaceChildren(el('p', { class: 'bad-text', text: e.message })); return; }
   setWaiting(data.apps.filter((a) => a.status === 'pending').length);
+  const problems = (data.problems || []).map((t) => el('p', { class: 'small muted', text: `Couldn't read what ${t}` }));
   if (!data.apps.length) {
-    box.replaceChildren(el('p', { class: 'muted', text: 'No app has offered widgets yet. Apps that work with xe-widget say hello when they run while xe-widget is running.' }));
+    box.replaceChildren(el('p', { class: 'muted', text: 'No app on this computer offers widgets yet. Install one that does (xe-deploy, xe-tube…) and it shows up here.' }), ...problems);
     return;
   }
   const label = { pending: 'Waiting for you', allowed: 'Allowed', blocked: 'Blocked' };
@@ -259,13 +260,13 @@ async function loadApps() {
       } }));
     return el('div', { class: 'app-card' },
       el('div', { class: 'head' }, el('h3', { text: a.name }), el('span', { class: 'state ' + a.status, text: label[a.status] }), actions),
-      el('div', { class: 'small muted', text: [a.slug, a.description, a.installed ? '' : 'not installed here (its widgets can\'t open it)'].filter(Boolean).join(' · ') }),
+      el('div', { class: 'small muted', text: [a.slug, a.description, a.installed ? '' : 'not installed here (its widgets can\'t open it)', a.ran ? '' : 'found on this computer: its widgets fill in once it runs'].filter(Boolean).join(' · ') }),
       a.widgets.length
         ? el('ul', { class: 'widget-list' }, a.widgets.map((w) => el('li', {},
             el('b', { text: w.label }),
-            el('span', { class: 'small muted', text: [w.kind === 'slides' ? 'slideshow' : 'drawing', w.sizes.map(sizeLabel).join(', '), w.placed ? 'on the board' : '', `updated ${when(w.updated)}`, w.pull_error ? `couldn't read it: ${w.pull_error}` : ''].filter(Boolean).join(' · ') }))))
+            el('span', { class: 'small muted', text: [w.kind === 'slides' ? 'slideshow' : 'drawing', w.sizes.map(sizeLabel).join(', '), w.placed ? 'on the board' : '', a.ran ? `updated ${when(w.updated)}` : '', w.pull_error ? `couldn't read it: ${w.pull_error}` : ''].filter(Boolean).join(' · ') }))))
         : el('p', { class: 'small muted', text: 'It offers no widgets right now.' }));
-  }));
+  }), ...problems);
 }
 
 // endregion

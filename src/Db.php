@@ -9,7 +9,7 @@ namespace XeWidget;
  */
 final class Db
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
     private \SQLite3 $db;
 
     public function __construct(string $file)
@@ -81,6 +81,12 @@ final class Db
             // placed yet: Desk::Place finds it a free spot).
             $this->db->exec('ALTER TABLE placements ADD COLUMN x INTEGER');
             $this->db->exec('ALTER TABLE placements ADD COLUMN y INTEGER');
+        }
+        if ($have < 3)
+        {
+            // Apps found on this computer (Scan): the installed version whose widgets were last read from its
+            // installed.json. An app found but never heard from has key_hash '' (its first hello gets a key).
+            $this->db->exec("ALTER TABLE apps ADD COLUMN found_version TEXT NOT NULL DEFAULT ''");
         }
         $this->db->exec('PRAGMA user_version = ' . self::VERSION);
         $this->db->exec('COMMIT');

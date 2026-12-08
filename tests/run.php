@@ -12,6 +12,7 @@ use XeWidget\Clock;
 use XeWidget\Db;
 use XeWidget\Desk;
 use XeWidget\Launcher;
+use XeWidget\Scan;
 use XeWidget\Widgets;
 use XeWidget\Client\XeWidget;
 use XeWidget\Client\XeWidgetError;
@@ -340,6 +341,78 @@ test('launcher: only an installed window app, found by its own id', function () 
     Launcher::$start = null;
 });
 
+// region apps found on this computer
+
+/** An installed.json in $dir/<id>/ offering xe-widget $widgets (null = no offer). */
+function installed(string $dir, string $id, string $name, ?array $widgets, string $version = '1.0.0', array $extra = []): void
+{
+    @mkdir("$dir/$id", 0700, true);
+    $r = $extra + ['id' => $id, 'name' => $name, 'version' => $version, 'file' => "$dir/$id/app"];
+    if ($widgets !== null)
+        $r['offers'] = [Scan::ID => ['description' => "$name's widgets", 'widgets' => $widgets]];
+    file_put_contents("$dir/$id/installed.json", json_encode($r));
+}
+
+test('scan: apps that offer widgets in their installed.json wait for the person, before they ever run', function () {
+    global $tmp;
+    [, $apps, $widgets, $board] = fresh();
+    Launcher::$userDir = "$tmp/scan-user";
+    Launcher::$systemDir = "$tmp/scan-opt";
+    installed("$tmp/scan-user", 'com.example.clocks', 'Clocks', CLOCKS);
+    installed("$tmp/scan-opt", 'com.example.clocks', 'Clocks (everyone)', [CLOCKS[0]]);
+    installed("$tmp/scan-opt", 'com.example.tube', 'Tube', [['name' => 'next', 'kind' => 'slides', 'sizes' => ['2x2']]]);
+    installed("$tmp/scan-user", 'com.example.plain', 'Plain', null);
+    installed("$tmp/scan-user", 'com.example.bad', 'Bad', [['name' => '../x']]);
+    installed("$tmp/scan-user", 'com.example.liar', 'Liar', CLOCKS, '1', ['id' => 'com.example.other']);
+    installed("$tmp/scan-user", Scan::ID, 'xe-widget', CLOCKS);
+    $scan = new Scan($apps);
+    $r = $scan->Run();
+    same(2, $r['found'], 'two new apps');
+    same(['com.example.bad'], array_keys($r['problems']));
+    ok(str_contains($r['problems']['com.example.bad'], 'Bad: '), 'the problem names the app');
+    $list = array_column($apps->List(), null, 'slug');
+    same(['com.example.clocks', 'com.example.tube'], array_keys($list), 'only apps that offer widgets, not itself, not a record under another id');
+    same(['Clocks', 'pending', false, "Clocks's widgets"], [$list['com.example.clocks']['name'], $list['com.example.clocks']['status'], $list['com.example.clocks']['ran'], $list['com.example.clocks']['description']], 'this user\'s copy wins');
+    same(2, count($list['com.example.clocks']['widgets']));
+    same(0, $scan->Run()['found'], 'found once');
+
+    // Allowed and placed before the app ever ran: it waits for its content.
+    $id = $list['com.example.clocks']['id'];
+    $apps->SetStatus($id, 'allowed');
+    $board->Add((int)$widgets->OfApp($id)[0]['id']);
+    same([null], array_column($board->View(), 'content'));
+
+    // Its first hello: a key, and it stays allowed (the person already said yes).
+    $hello = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    ok($hello['key'] !== null && !$hello['new'], 'a key, nothing new to ask');
+    same(['allowed', true], [$hello['app']['status'], $hello['app']['ran']]);
+    same(1, $board->Count(), 'still on the board');
+    $again = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    same('pending', $again['app']['status'], 'after that, a hello without its key waits for the person again');
+    $apps->SetStatus($id, 'allowed');
+
+    // An update: its widgets are read again, but for an app that has run, nothing it said at run time is taken away.
+    $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => [...CLOCKS, ['name' => 'extra']]], $again['key']);
+    installed("$tmp/scan-user", 'com.example.clocks', 'Clocks', [['name' => 'home', 'label' => 'Home clock', 'sizes' => ['2x1']]], '1.1.0');
+    $scan->Run();
+    $w = array_column($widgets->OfApp($id), null, 'name');
+    same(['extra', 'home', 'tips'], array_keys($w), 'nothing taken away');
+    same('Home clock', $w['home']['label']);
+    same('2x1', $board->View()[0]['size'], 'the placement follows its sizes');
+
+    // A blocked app found again stays blocked; one that never ran follows its installed list.
+    $tube = $list['com.example.tube']['id'];
+    $apps->SetStatus($tube, 'blocked');
+    installed("$tmp/scan-opt", 'com.example.tube', 'Tube', [['name' => 'later', 'kind' => 'slides']], '2.0');
+    $scan->Run();
+    same('blocked', $apps->Get($tube)['status']);
+    same(['later'], array_column($widgets->OfApp($tube), 'name'));
+    Launcher::$userDir = null;
+    Launcher::$systemDir = '/opt/phpxe-desktop';
+});
+
+// endregion
+
 // region over HTTP, with the client
 
 test('desk: each widget a window of its own, at a free spot, opened and closed with the board', function () {
@@ -414,7 +487,8 @@ test('desk: each widget a window of its own, at a free spot, opened and closed w
 test('http: the router, the window\'s door and the client', function () {
     global $tmp;
     $port = 18000 + getmypid() % 1000;
-    $env = ['XEWIDGET_DATA' => "$tmp/http", 'XEWIDGET_OPEN_API' => '1', 'PATH' => getenv('PATH'), 'PHP_CLI_SERVER_WORKERS' => '2'];
+    installed("$tmp/http-apps", 'com.example.found', 'Found', [['name' => 'note', 'kind' => 'html']]);
+    $env = ['XEWIDGET_DATA' => "$tmp/http", 'XEWIDGET_APPS' => "$tmp/http-apps", 'XEWIDGET_OPEN_API' => '1', 'PATH' => getenv('PATH'), 'PHP_CLI_SERVER_WORKERS' => '2'];
     $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', dirname(__DIR__) . '/public', dirname(__DIR__) . '/public/index.php'],
         [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, dirname(__DIR__), $env);
     try
@@ -461,6 +535,7 @@ test('http: the router, the window\'s door and the client', function () {
         [$status, $apps] = $call('GET', '/api/apps');
         same(200, $status);
         $app = $apps['apps'][0];
+        same([['Found', false]], array_map(fn($a) => [$a['name'], $a['ran']], array_slice($apps['apps'], 1)), 'an installed app offering widgets is found before it runs');
         same(['Clocks', 'pending', false], [$app['name'], $app['status'], $app['installed']]);
         [$status] = $call('POST', "/api/apps/{$app['id']}/status", ['status' => 'allowed'], ['X-Xe-Widget: 1']);
         same(200, $status);

@@ -13,13 +13,14 @@
  *   GET  /                       the manager: what's on the desktop, the apps, the settings (drawn by js/board.js)
  *   GET  /w/{id}                 one widget, in its own window on the desktop (js/widget.js)
  *   GET  /start                  phpxe-desktop's background.onStart: opens every widget's window (Desk::Sync)
- *   GET  /api/board, /api/apps, /api/settings, /api/placements/{id}
+ *   GET  /api/board, /api/apps, /api/settings, /api/placements/{id}   (/start, /api/board and /api/apps also look for
+ *        apps on this computer that offer widgets in their installed.json: Scan)
  *   POST /api/board/add {widget, size?}, /api/board/order {ids}, /api/placements/{id}/remove|size|slides|open|move|place,
  *        /api/apps/{id}/status|delete, /api/settings {columns?, cell?, autostart?}, /api/screen {x, y, width, height}
  *   POSTs need header X-Xe-Widget: 1 and a local Host.
  *
- * Outside phpxe-desktop (php -S, for working on the page), XEWIDGET_DATA picks the data folder and XEWIDGET_OPEN_API=1
- * lets /v1 through without the local API's secret.
+ * Outside phpxe-desktop (php -S, for working on the page), XEWIDGET_DATA picks the data folder, XEWIDGET_OPEN_API=1
+ * lets /v1 through without the local API's secret and XEWIDGET_APPS is the one folder of installed apps to look in.
  */
 
 use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
@@ -32,6 +33,7 @@ use XeWidget\Board;
 use XeWidget\Db;
 use XeWidget\Desk;
 use XeWidget\Launcher;
+use XeWidget\Scan;
 use XeWidget\Widgets;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -61,11 +63,19 @@ function body(int $max): array
     return is_array($data) ? $data : [];
 }
 
+// Working on it outside phpxe-desktop: XEWIDGET_APPS = the only folder of installed apps to look in (tests).
+if (!$desktop && ($appsDir = getenv('XEWIDGET_APPS')))
+{
+    Launcher::$userDir = $appsDir;
+    Launcher::$systemDir = '';
+}
+
 $db = new Db("$dataDir/widget.sqlite");
 $widgets = new Widgets($db);
 $apps = new Apps($db, $widgets);
 $board = new Board($db);
 $desk = new Desk($db, $board, $desktop);
+$scan = new Scan($apps);
 
 /** The tray's tooltip (how many widgets are on the board) and whether it asks for attention (an app waiting). */
 $tray = function () use ($desktop, $apps, $board) {
@@ -128,11 +138,13 @@ if ($method === 'GET')
     {
         case $path === '/start':
             // The launcher asks for this once it's up (manifest background.onStart), with or without a window.
+            $scan->Run();
             $widgets->PullDue();
             $desk->Sync();
             $tray();
             json_out(['ok' => true]);
         case $path === '/api/board':
+            $scan->Run();
             $widgets->PullDue();
             $desk->Sync();
             $tray();
@@ -154,7 +166,11 @@ if ($method === 'GET')
                         'limits' => ['min_interval' => Widgets::MIN_INTERVAL, 'max_interval' => Widgets::MAX_INTERVAL]]);
             json_out(['error' => 'That widget isn\'t on the desktop.'], 404);
         case $path === '/api/apps':
-            json_out(['apps' => array_map(fn($a) => $a + ['installed' => Launcher::File($a['slug']) !== null], $apps->List())]);
+            // Apps found on this computer (their installed.json offers widgets) join the list before they ever run.
+            $found = $scan->Run();
+            $tray();
+            json_out(['apps' => array_map(fn($a) => $a + ['installed' => Launcher::File($a['slug']) !== null], $apps->List()),
+                'problems' => array_values($found['problems'])]);
         case $path === '/api/settings':
             $auto = null;
             if ($desktop)

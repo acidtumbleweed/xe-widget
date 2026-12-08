@@ -80,8 +80,11 @@ final class Widgets
         ];
     }
 
-    /** Keeps an app's widgets as its hello lists them (inside the hello's transaction): gone ones leave the board. */
-    public function Declare(int $appId, array $list): void
+    /**
+     * Keeps an app's widgets as its hello lists them (inside the hello's transaction): gone ones leave the board.
+     * $removeOthers false (a scan of an app that has run) only adds and updates: what the running app says wins.
+     */
+    public function Declare(int $appId, array $list, bool $removeOthers = true): void
     {
         $names = [];
         foreach ($list as $d)
@@ -102,7 +105,8 @@ final class Widgets
                     [$d['sizes'][0], (int)$row['id'], json_encode($d['sizes'])]);
             }
         }
-        $this->db->Exec('DELETE FROM widgets WHERE app_id = ? AND name NOT IN (SELECT value FROM json_each(?))', [$appId, json_encode($names)]);
+        if ($removeOthers)
+            $this->db->Exec('DELETE FROM widgets WHERE app_id = ? AND name NOT IN (SELECT value FROM json_each(?))', [$appId, json_encode($names)]);
     }
 
     /**

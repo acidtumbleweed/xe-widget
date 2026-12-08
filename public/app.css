@@ -66,7 +66,7 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .tile .who { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: var(--muted); opacity: 0; transition: opacity 0.15s; pointer-events: none;
   background: var(--tile); padding: 0 6px; border-radius: 6px; }
 .tile:hover .who, .tile:focus-within .who { opacity: 1; }
-.tile .waiting { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 14px; color: var(--muted); font-size: 12.5px; }
+.tile .waiting { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; text-align: center; padding: 14px; color: var(--muted); font-size: 12.5px; }
 .tile .stopped { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 14px; color: var(--bad); font-size: 12.5px; background: var(--tile); }
 
 /* slides, drawn by xe-widget */

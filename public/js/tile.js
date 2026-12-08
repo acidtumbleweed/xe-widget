@@ -34,6 +34,13 @@ export function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/** A widget with nothing yet: its app sends it when it runs, and a click starts the app. */
+export function waitingNote(p, open) {
+  return el('div', { class: 'waiting' },
+    el('span', { text: `${p.widget.label}: ${p.widget.app_name} fills this in when it runs.` }),
+    el('button', { type: 'button', class: 'small', text: `Start ${p.widget.app_name}`, onclick: (e) => { e.stopPropagation(); open(); } }));
+}
+
 /** The document an html widget's frame shows: the policy first (it can only be tightened after), the app's drawing after. */
 export function frameDoc(content, policy) {
   const css = getComputedStyle(document.documentElement);

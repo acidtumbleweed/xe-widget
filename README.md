@@ -5,13 +5,14 @@ next. Each sits on the desktop like an OS widget: a small window of its own, und
 workspace, out of the taskbar. Apps decide what a widget **shows**; you decide **which** widgets are on the desktop,
 **where** and **how big**. xe-widget keeps the rules.
 
-- **Apps offer, you place.** An app that works with xe-widget offers its widgets when it runs. Nothing shows until you
-  allow the app (under **Apps**); then **＋ Add a widget** puts one on the desktop, at a free spot down the right-hand
-  side. Point at a widget and a handle shows at its top: drag it by the grip (or its name) to put it anywhere, and its
+- **Apps offer, you place.** xe-widget finds the installed apps that offer widgets by itself, without starting them,
+  and an app also offers its widgets when it runs. Nothing shows until you allow the app (under **Apps**); then
+  **＋ Add a widget** puts one on the desktop, at a free spot down the right-hand side. Point at a widget and a handle shows at its top: drag it by the grip (or its name) to put it anywhere, and its
   **⋯** menu picks a size from the ones the widget comes in, slows down or pauses a slideshow, opens its app or
   xe-widget, or takes it off. It stays where you left it, start after start. xe-widget's own window shows them all at
   once (**Arrange** does the same there, and **⌖** brings back one lost off the screen). Block an app and its widgets
-  disappear; allow it again and they're back where they were.
+  disappear; allow it again and they're back where they were. A widget whose app hasn't run yet waits with a
+  **Start** button; the app fills it in once it runs.
 - **A widget is a drawing, nothing more.** It can't go online, read your files, reach the app that sent it, other
   apps or xe-widget itself. The one thing it may do is ask to **open its own app** (a click on it).
 - **Yours to start.** xe-widget comes with phpxe-desktop as a core app, but it starts at sign-in only if you tick
@@ -41,7 +42,8 @@ It's a [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop) app (PHP
 | [xe-deploy](https://github.com/acidtumbleweed/xe-deploy) | **To push** (html) | projects with commits not on their remote, a branch with no upstream, or uncommitted changes |
 | [xe-tube](https://github.com/acidtumbleweed/xe-tube) | **For you** (slides) | a slideshow of videos it picked for you, with their pictures (never anything adult) |
 
-Each copies `client/XeWidget.php` into its own `lib/` and sends when what it shows changes, while it runs.
+Each lists its widgets in its `phpxe-desktop.json` (so xe-widget finds them once it's installed), copies
+`client/XeWidget.php` into its own `lib/` and sends when what it shows changes, while it runs.
 
 ## The rules
 
@@ -65,6 +67,26 @@ for this run in `$XDG_RUNTIME_DIR/phpxe-desktop/services/com.acidtumbleweed.xewi
 user). Every request carries `X-Phpxe-Secret` (the advert's secret) and, after the hello, `X-Xe-Widget-Key` (your
 app's own key). Requests with an `Origin` header (web pages) are refused. Say hello with your app's phpxe-desktop
 `id`: it's how xe-widget finds your app to open it.
+
+**Be found before you run.** List the same widgets under `offers` in your `phpxe-desktop.json` (phpxe-desktop 0.5.12
+or newer). Installing copies them into your app's `installed.json`, and xe-widget reads them from there whenever its window
+loads, so the person can allow your app and place its widgets without starting it:
+
+```json
+"offers": {
+    "com.acidtumbleweed.xewidget": {
+        "description": "World clocks for your desktop.",
+        "widgets": [{"name": "home", "label": "Clock: home", "kind": "html", "sizes": ["1x1", "2x1"]}]
+    }
+}
+```
+
+Same fields as the hello, checked the same way. The list is read again when the installed version changes (an install
+or an update): for an app that hasn't run yet it's the whole list; once your app has said hello, what it says at run
+time wins (the installed list only adds and updates). A placed widget shows "fills this in when it runs" with a button
+that starts your app, until you send its content. Your first hello gets a key and keeps whatever the person chose:
+allowing a found app trusts the first program that says hello with its id, and after that the usual rule holds (a hello
+without that key waits for the person again). Keep the two lists the same; a test that compares them is cheap.
 
 From PHP, copy [`client/XeWidget.php`](client/XeWidget.php) into your app:
 
@@ -118,12 +140,13 @@ Errors are `{error: {type, message}}` with a status: `unknown_app` 401, `blocked
 ```bash
 composer install
 composer build                      # pages/ + components/ → build/
-composer test                       # tests/run.php: apps, the rules, the board, reading widgets, the router + client
+composer test                       # tests/run.php: apps, found apps, the rules, the board, reading widgets, the router + client
 XEWIDGET_DATA=/tmp/xw XEWIDGET_OPEN_API=1 PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8193 -t public
 phpxe-desktop run .                 # as the desktop app
 ```
 
-`XEWIDGET_OPEN_API=1` lets `/v1/` through without the local API's secret (only outside phpxe-desktop). An app run in a
+`XEWIDGET_OPEN_API=1` lets `/v1/` through without the local API's secret, and `XEWIDGET_APPS=<folder>` makes it look for
+installed apps (`<folder>/<id>/installed.json`) only there (both only outside phpxe-desktop). An app run in a
 browser finds this xe-widget through an advert you write yourself: a
 `phpxe-desktop/services/com.acidtumbleweed.xewidget.json` (`id`, `url` http://127.0.0.1:8193, any `secret`, `paths`
 `["/v1/"]`, the server's `pid`) under the `XDG_RUNTIME_DIR` you give the app.
@@ -140,7 +163,8 @@ file (`.github/workflows/release.yml`, `bin/release.sh`).
 | `src/Widgets.php` | What apps declare, the content rules, pushing and reading widgets. |
 | `src/Board.php` | Placements, order, sizes, slideshow speed, the grid's settings, the frame policy. |
 | `src/Desk.php` | The desktop: a window per widget (`Sync`), sizes in pixels, free spots, where they were dragged. |
-| `src/Launcher.php` | Opening a widget's app from its install record. |
+| `src/Scan.php` | Finding installed apps that offer widgets (their installed.json's `offers`), without starting them. |
+| `src/Launcher.php` | Opening a widget's app from its install record; where install records are. |
 | `src/Db.php`, `src/Clock.php`, `src/ApiError.php` | SQLite (`widget.sqlite` in the data folder), the time, errors for apps. |
 | `pages/`, `components/`, `public/js/board.js`, `public/app.css` | xe-widget's window (`index`) and each widget's (`widget`, `public/js/widget.js`); `public/js/tile.js` draws a widget for both. |
 | `client/XeWidget.php` | The client for PHP apps. |

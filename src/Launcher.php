@@ -21,8 +21,7 @@ final class Launcher
     {
         if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$/', $id))
             return null;
-        $user = self::$userDir ?? (getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share') . '/phpxe-desktop/apps';
-        foreach ([$user, self::$systemDir] as $dir)
+        foreach (self::Dirs() as $dir)
         {
             $r = json_decode((string)@file_get_contents("$dir/$id/installed.json"), true);
             if (!is_array($r) || ($r['id'] ?? null) !== $id || !is_string($r['file'] ?? null))
@@ -33,6 +32,12 @@ final class Launcher
                 return $r['file'];
         }
         return null;
+    }
+
+    /** Where installed apps are recorded: this user's folder first, then the system's. */
+    public static function Dirs(): array
+    {
+        return array_values(array_filter([self::$userDir ?? (getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share') . '/phpxe-desktop/apps', self::$systemDir], fn($d) => $d !== ''));
     }
 
     /** Starts (or shows) app $id. Throws \RuntimeException with what to tell the person. */

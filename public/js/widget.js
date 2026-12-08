@@ -3,7 +3,7 @@
 // the window (phpxe.window.drag; where it ends up is saved from the window.moved event), ⋯ for its size, the slides'
 // speed, opening xe-widget, or taking it off the desktop. The drawing itself is tile.js's, same rules as the board.
 
-import { el, get, post, drawHtml, drawSlides } from './tile.js';
+import { el, get, post, drawHtml, drawSlides, waitingNote } from './tile.js';
 
 const qs = (sel) => document.querySelector(sel);
 const id = Number(location.pathname.split('/').pop());
@@ -46,7 +46,7 @@ function draw() {
   body.replaceChildren();
   drawn = { key: keyOf(p) };
   desk.classList.remove('paused');
-  if (!p.content) note(`${p.widget.label}: waiting for ${p.widget.app_name} to send something. It does when it runs.`);
+  if (!p.content) body.replaceChildren(waitingNote(p, openApp));
   else if (p.widget.kind === 'slides') Object.assign(drawn, drawSlides(desk, p, { open: openApp, held: () => !menu.hidden }));
   else Object.assign(drawn, drawHtml(body, p, data.frame_policy));
   // drawSlides puts its slides on the card itself: keep the handle and the menu above them.

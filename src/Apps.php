@@ -8,6 +8,10 @@ namespace XeWidget;
  * (`pending`) until the person allows it; nothing of a pending or blocked app shows on the board. Saying hello again
  * without the key (a lost key, or another program using the same id) issues a new key and puts it back to waiting:
  * an id can't be taken over without the person noticing. Only the key's hash is stored.
+ *
+ * Apps are also found before they run (`Found`, from Scan: what their installed.json offers xe-widget). Such an app has
+ * no key yet (key_hash ''): the person can allow it and place its widgets at once, and its first hello gets a key
+ * without going back to waiting. A later hello without that key works as above.
  */
 final class Apps
 {
@@ -56,7 +60,14 @@ final class Apps
             else
             {
                 $id = (int)$row['id'];
-                if ($key === null || $key === '' || !hash_equals($row['key_hash'], self::Hash($key)))
+                if ($row['key_hash'] === '')
+                {
+                    // Found on this computer, now heard from: its key, and it stays as the person left it.
+                    $issued = self::NewKey();
+                    $db->Exec('UPDATE apps SET key_hash = ? WHERE id = ?', [self::Hash($issued), $id]);
+                    $new = $row['status'] === 'pending';
+                }
+                elseif ($key === null || $key === '' || !hash_equals($row['key_hash'], self::Hash($key)))
                 {
                     $issued = self::NewKey();
                     $status = $row['status'] === 'blocked' ? 'blocked' : 'pending';
@@ -67,6 +78,32 @@ final class Apps
             }
             $this->widgets->Declare($id, array_values($declared));
             return ['app' => $this->Get($id), 'key' => $issued, 'new' => $new];
+        });
+    }
+
+    /**
+     * An app found on this computer, offering $declared (checked by Widgets::Declaration) in installed version
+     * $version. A new one waits for the person; a known one has its widgets read again only when its installed version
+     * changed (an install or an update), and for an app that has run, only added or updated. @return bool new
+     */
+    public function Found(string $slug, string $name, string $description, array $declared, string $version): bool
+    {
+        return $this->db->Write(function (Db $db) use ($slug, $name, $description, $declared, $version) {
+            $row = $db->One('SELECT id, key_hash, found_version FROM apps WHERE slug = ?', [$slug]);
+            if ($row === null)
+            {
+                $id = $db->Exec("INSERT INTO apps (slug, name, description, key_hash, status, created_at, found_version) VALUES (?, ?, ?, '', 'pending', ?, ?)",
+                    [$slug, $name, $description, Clock::Stamp(), $version]);
+                $this->widgets->Declare($id, $declared);
+                return true;
+            }
+            if ($row['found_version'] === $version)
+                return false;
+            $ran = $row['key_hash'] !== '';
+            $db->Exec('UPDATE apps SET found_version = ?' . ($ran ? '' : ', name = ?, description = ?') . ' WHERE id = ?',
+                $ran ? [$version, (int)$row['id']] : [$version, $name, $description, (int)$row['id']]);
+            $this->widgets->Declare((int)$row['id'], $declared, !$ran);
+            return false;
         });
     }
 
@@ -119,7 +156,8 @@ final class Apps
 
     private static function View(array $row): array
     {
-        unset($row['key_hash']);
+        $row['ran'] = $row['key_hash'] !== '';
+        unset($row['key_hash'], $row['found_version']);
         $row['id'] = (int)$row['id'];
         return $row;
     }

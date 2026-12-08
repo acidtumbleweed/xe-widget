@@ -10,6 +10,12 @@ manifest `background.autostart` stays **false** (the person turns it on in Setti
   + the app's own key (`X-Xe-Widget-Key`, sha256 in `apps.key_hash`). `/api/*` = the window: POSTs need
   `X-Xe-Widget: 1` and a local Host. Never let one reach the other. `XEWIDGET_OPEN_API` exists only outside
   phpxe-desktop.
+- **Found apps** = `Scan` (run by /start, GET /api/board and GET /api/apps): installed.json files in `Launcher::Dirs()`
+  (this user's, then /opt) whose `offers["com.acidtumbleweed.xewidget"].widgets` (phpxe-desktop's manifest `offers`) go
+  through `Widgets::Declaration` and `Apps::Found`: new = pending with `key_hash` '' (never heard from); re-read only
+  when the installed version changes (`found_version`), and for an app that has run (`ran`) only adding/updating
+  (`Declare(..., false)`). Its first hello gets a key and keeps the status; after that, the usual key rule.
+  Placed widgets without content show `waitingNote()` (tile.js) with a Start button (`Launcher::Open`).
 - **Widgets live on the desktop**: each placement is its own phpxe-desktop window (`Desk::Sync`: `window.open` with
   `desktop`, `transparent` false (see-through windows draw black without a compositor), label `w-<id>`, page /w/{id} =
   pages/widget.html + public/js/widget.js; x/y in `placements`, free spot by `Desk::Place`, size = cells × `cell` + GAP).
