@@ -1,0 +1,425 @@
+<?php
+
+/*
+ * xe-widget's tests: the real database in a temp folder, then the real router under php -S with the client.
+ * php tests/run.php
+ */
+
+use XeWidget\ApiError;
+use XeWidget\Apps;
+use XeWidget\Board;
+use XeWidget\Clock;
+use XeWidget\Db;
+use XeWidget\Launcher;
+use XeWidget\Widgets;
+use XeWidget\Client\XeWidget;
+use XeWidget\Client\XeWidgetError;
+
+require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/../client/XeWidget.php';
+
+$tmp = sys_get_temp_dir() . '/xe-widget-test-' . getmypid();
+@mkdir($tmp, 0700, true);
+register_shutdown_function(function () use ($tmp) {
+    if (str_starts_with($tmp, sys_get_temp_dir() . '/xe-widget-test-'))
+        exec('rm -rf ' . escapeshellarg($tmp));
+});
+Clock::$now = strtotime('2026-12-08 15:00:00 UTC');
+
+$passed = 0;
+$failed = 0;
+function test(string $name, callable $fn): void
+{
+    global $passed, $failed;
+    try
+    {
+        $fn();
+        $passed++;
+        echo "ok   $name\n";
+    }
+    catch (\Throwable $e)
+    {
+        $failed++;
+        echo "FAIL $name\n     " . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ")\n";
+    }
+}
+function ok(bool $v, string $what = ''): void
+{
+    if (!$v)
+        throw new \RuntimeException("not true: $what");
+}
+function same(mixed $want, mixed $got, string $what = ''): void
+{
+    if ($want !== $got)
+        throw new \RuntimeException("$what\n     want " . json_encode($want) . "\n     got  " . json_encode($got));
+}
+function refused(callable $fn, string $type): ApiError
+{
+    try
+    {
+        $fn();
+    }
+    catch (ApiError $e)
+    {
+        if ($e->type !== $type)
+            throw new \RuntimeException("refused as {$e->type} ({$e->getMessage()}), not $type");
+        return $e;
+    }
+    throw new \RuntimeException("not refused (wanted $type)");
+}
+function rejected(callable $fn, string $contains = ''): void
+{
+    try
+    {
+        $fn();
+    }
+    catch (\InvalidArgumentException $e)
+    {
+        if ($contains !== '' && !str_contains($e->getMessage(), $contains))
+            throw new \RuntimeException("rejected with \"{$e->getMessage()}\", not about \"$contains\"");
+        return;
+    }
+    throw new \RuntimeException('not rejected');
+}
+
+/** A fresh database and its pieces. */
+function fresh(): array
+{
+    global $tmp;
+    static $n = 0;
+    $db = new Db("$tmp/db" . (++$n) . '.sqlite');
+    $widgets = new Widgets($db);
+    return [$db, new Apps($db, $widgets), $widgets, new Board($db)];
+}
+
+const CLOCKS = [
+    ['name' => 'home', 'label' => 'Clock: home', 'kind' => 'html', 'sizes' => ['1x1', '2x1']],
+    ['name' => 'tips', 'label' => 'Tips', 'kind' => 'slides', 'sizes' => ['2x1', '2x2']],
+];
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+// region apps
+
+test('hello: a key once, waiting for the person; a hello without the key waits again', function () {
+    [, $apps, $widgets] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    ok($r['new'] && str_starts_with($r['key'], 'xw_'), 'a key');
+    same('pending', $r['app']['status']);
+    same(2, count($widgets->OfApp($r['app']['id'])));
+    $apps->SetStatus($r['app']['id'], 'allowed');
+    $again = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], $r['key']);
+    ok($again['key'] === null && !$again['new'], 'the same key keeps it');
+    same('allowed', $again['app']['status']);
+    $other = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], 'xw_wrong');
+    ok($other['key'] !== null && $other['new'], 'another key');
+    same('pending', $other['app']['status'], 'without the right key it waits for the person again');
+    same(null, $apps->ByKey($r['key']), 'the old key is gone');
+    ok(!array_key_exists('key_hash', $apps->ByKey($other['key'])), 'no hash in views');
+});
+
+test('hello: a blocked app stays blocked whatever key it brings', function () {
+    [, $apps] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.x', 'name' => 'X', 'widgets' => []], null);
+    $apps->SetStatus($r['app']['id'], 'blocked');
+    same('blocked', $apps->Hello(['app' => 'com.example.x', 'name' => 'X', 'widgets' => []], null)['app']['status']);
+});
+
+test('hello: declarations are checked', function () {
+    [, $apps] = fresh();
+    $hello = fn($w) => $apps->Hello(['app' => 'com.example.y', 'name' => 'Y', 'widgets' => [$w]], null);
+    refused(fn() => $apps->Hello(['app' => '../etc', 'name' => 'Y'], null), 'bad_request');
+    refused(fn() => $apps->Hello(['app' => 'com.example.y', 'name' => ''], null), 'bad_request');
+    refused(fn() => $hello(['name' => 'a b']), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'kind' => 'video']), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'sizes' => ['9x9']]), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'sizes' => []]), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'source' => '/v1/w', 'refresh' => 5]), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'source' => '/v1/../x', 'refresh' => 60]), 'bad_request');
+    refused(fn() => $hello(['name' => 'a', 'source' => 'http://x/y', 'refresh' => 60]), 'bad_request');
+    refused(fn() => $apps->Hello(['app' => 'com.example.y', 'name' => 'Y', 'widgets' => [['name' => 'a'], ['name' => 'a']]], null), 'bad_request');
+    refused(fn() => $apps->Hello(['app' => 'com.example.y', 'name' => 'Y', 'widgets' => array_fill(0, Widgets::MAX_PER_APP + 1, ['name' => 'a'])], null), 'bad_request');
+    $ok = $hello(['name' => 'a', 'source' => '/v1/widgets/a', 'refresh' => 60]);
+    same('pending', $ok['app']['status']);
+});
+
+// endregion
+
+// region content
+
+test('html content: kept as sent, but no way out of the frame', function () {
+    $c = Widgets::Content('html', ['html' => '<b>12:00</b><script>tick()</script>', 'css' => 'b{font-size:40px}', 'extra' => 'dropped']);
+    same(['html' => '<b>12:00</b><script>tick()</script>', 'css' => 'b{font-size:40px}'], $c);
+    refused(fn() => Widgets::Content('html', ['html' => '']), 'bad_request');
+    refused(fn() => Widgets::Content('html', ['html' => '<meta http-equiv="refresh" content="0;url=https://example.com">']), 'bad_request');
+    refused(fn() => Widgets::Content('html', ['html' => '<META  HTTP-EQUIV=Content-Security-Policy content="x">']), 'bad_request');
+    refused(fn() => Widgets::Content('html', ['html' => '<base href="https://example.com/">']), 'bad_request');
+    refused(fn() => Widgets::Content('html', ['html' => 'x', 'css' => str_repeat('a', Widgets::MAX_CSS + 1)]), 'too_large');
+    refused(fn() => Widgets::Content('html', ['html' => str_repeat('a', Widgets::MAX_CONTENT + 1)]), 'too_large');
+});
+
+test('slides: pictures only as data: URLs, speed kept within the rules', function () {
+    $c = Widgets::Content('slides', ['slides' => [['title' => ' Watch next ', 'text' => 'A film', 'image' => PIXEL], ['title' => 'Two', 'open' => false]], 'interval' => 1]);
+    same('Watch next', $c['slides'][0]['title']);
+    same(true, $c['slides'][0]['open']);
+    same(false, $c['slides'][1]['open']);
+    same(Widgets::MIN_INTERVAL, $c['interval'], 'too fast is slowed down');
+    same(Widgets::MAX_INTERVAL, Widgets::Content('slides', ['slides' => [['title' => 'a']], 'interval' => 99999])['interval']);
+    refused(fn() => Widgets::Content('slides', ['slides' => [['title' => 'a', 'image' => 'https://example.com/a.jpg']]]), 'bad_request');
+    refused(fn() => Widgets::Content('slides', ['slides' => [['title' => 'a', 'image' => 'data:image/svg+xml;base64,PHN2Zz4=']]]), 'bad_request');
+    refused(fn() => Widgets::Content('slides', ['slides' => [['title' => 'a', 'image' => 'data:image/png;base64,' . str_repeat('A', Widgets::MAX_IMAGE)]]]), 'too_large');
+    refused(fn() => Widgets::Content('slides', ['slides' => [[]]]), 'bad_request');
+    refused(fn() => Widgets::Content('slides', ['slides' => []]), 'bad_request');
+    refused(fn() => Widgets::Content('slides', ['slides' => array_fill(0, Widgets::MAX_SLIDES + 1, ['title' => 'a'])]), 'bad_request');
+});
+
+test('push: only declared widgets, at most every couple of seconds', function () {
+    [, $apps, $widgets] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    $w = $widgets->Push($r['app'], 'home', ['html' => '<b>1</b>']);
+    same(['name' => 'home', 'kind' => 'html', 'placed' => false, 'size' => null, 'updated' => Clock::Stamp()], $w);
+    refused(fn() => $widgets->Push($r['app'], 'home', ['html' => '<b>2</b>']), 'too_often');
+    Clock::$now += Widgets::MIN_PUSH;
+    $widgets->Push($r['app'], 'home', ['html' => '<b>2</b>']);
+    refused(fn() => $widgets->Push($r['app'], 'nope', ['html' => 'x']), 'not_found');
+    refused(fn() => $widgets->Push($r['app'], 'tips', ['html' => 'x']), 'bad_request');
+});
+
+// endregion
+
+// region the board
+
+test('board: only allowed apps, sizes the widget offers, in the person\'s order', function () {
+    [, $apps, $widgets, $board] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    [$home, $tips] = array_column($widgets->OfApp($r['app']['id']), 'id');
+    // OfApp is sorted by label: "Clock: home" before "Tips".
+    rejected(fn() => $board->Add($home), 'Allow its app');
+    $apps->SetStatus($r['app']['id'], 'allowed');
+    same(2, count($board->Available()));
+    rejected(fn() => $board->Add($home, '2x2'), 'comes in');
+    $a = $board->Add($home);
+    rejected(fn() => $board->Add($home), 'already');
+    $b = $board->Add($tips, '2x2');
+    same([], $board->Available());
+    $view = $board->View();
+    same([$a, $b], array_column($view, 'id'));
+    same('1x1', $view[0]['size']);
+    same(null, $view[0]['content'], 'nothing sent yet');
+    $board->Order([$b, $a]);
+    same([$b, $a], array_column($board->View(), 'id'));
+    rejected(fn() => $board->Order([$a]), 'every widget');
+    rejected(fn() => $board->Order([$a, $a]), 'every widget');
+    $board->Resize($a, '2x1');
+    rejected(fn() => $board->Resize($a, '4x3'), 'comes in');
+    $board->SetSlides($b, 12, true);
+    $tipsView = $board->View()[0];
+    same([12, true], [$tipsView['interval'], $tipsView['paused']]);
+    rejected(fn() => $board->SetSlides($b, 1, null), 'Slides turn');
+    $widgets->Push($r['app'], 'home', ['html' => '<i>x</i>']);
+    same('<i>x</i>', $board->View()[1]['content']['html']);
+    same(2, $board->Count());
+    // A blocked app's widgets leave the board (and come back when it's allowed again).
+    $apps->SetStatus($r['app']['id'], 'blocked');
+    same([], $board->View());
+    same(0, $board->Count());
+    $apps->SetStatus($r['app']['id'], 'allowed');
+    same(2, count($board->View()));
+    $board->Remove($a);
+    same([$b], array_column($board->View(), 'id'));
+});
+
+test('board: a hello that drops a widget takes it off; changed sizes and kinds follow', function () {
+    [, $apps, $widgets, $board] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
+    $apps->SetStatus($r['app']['id'], 'allowed');
+    foreach ($board->Available() as $w)
+        $board->Add($w['id'], $w['name'] === 'home' ? '2x1' : null);
+    $widgets->Push($r['app'], 'home', ['html' => 'x']);
+    // home now comes in 1x1 only, and is slides; tips is gone.
+    $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => [['name' => 'home', 'kind' => 'slides', 'sizes' => ['1x1']]]], $r['key']);
+    $view = $board->View();
+    same(1, count($view));
+    same('1x1', $view[0]['size'], 'moved to a size it offers');
+    same(null, $view[0]['content'], 'html content isn\'t slides: it starts empty');
+});
+
+test('board: settings within their ranges, and a limit on how many', function () {
+    [$db, $apps, $widgets, $board] = fresh();
+    same(['columns' => 4, 'cell' => 170], $board->Settings());
+    $board->SetSettings(['columns' => 6, 'cell' => 200]);
+    same(['columns' => 6, 'cell' => 200], $board->Settings());
+    rejected(fn() => $board->SetSettings(['columns' => 12]), 'columns');
+    rejected(fn() => $board->SetSettings(['cell' => 20]), 'pixels');
+    $list = [];
+    for ($i = 0; $i < Widgets::MAX_PER_APP; $i++)
+        $list[] = ['name' => "w$i"];
+    foreach (['a', 'b', 'c'] as $app)
+    {
+        $r = $apps->Hello(['app' => "com.example.$app", 'name' => $app, 'widgets' => $list], null);
+        $apps->SetStatus($r['app']['id'], 'allowed');
+    }
+    $added = 0;
+    foreach ($board->Available() as $w)
+    {
+        if ($added === Board::MAX_ON_BOARD)
+        {
+            rejected(fn() => $board->Add($w['id']), 'holds up to');
+            break;
+        }
+        $board->Add($w['id']);
+        $added++;
+    }
+    same(Board::MAX_ON_BOARD, $board->Count());
+});
+
+test('pull: due widgets on the board read from their running app, at their pace', function () {
+    [, $apps, $widgets, $board] = fresh();
+    $r = $apps->Hello(['app' => 'com.example.feed', 'name' => 'Feed', 'widgets' => [
+        ['name' => 'news', 'kind' => 'slides', 'source' => '/v1/widgets/news', 'refresh' => 60],
+        ['name' => 'off', 'kind' => 'html', 'source' => '/v1/widgets/off', 'refresh' => 60],
+    ]], null);
+    $apps->SetStatus($r['app']['id'], 'allowed');
+    $asked = [];
+    Widgets::$fetch = function (string $app, string $path) use (&$asked) {
+        $asked[] = "$app $path";
+        return match ($path) {
+            '/v1/widgets/news' => ['slides' => [['title' => 'Read ' . count($asked)]]],
+            default => ['html' => '<meta http-equiv="refresh" content="0">'],
+        };
+    };
+    same(0, $widgets->PullDue(), 'nothing on the board: nothing read');
+    foreach ($board->Available() as $w)
+        $board->Add($w['id']);
+    same(2, $widgets->PullDue());
+    $view = array_column($board->View(), null, 'id');
+    $news = array_values(array_filter($view, fn($p) => $p['widget']['name'] === 'news'))[0];
+    same('Read 1', $news['content']['slides'][0]['title']);
+    $off = array_values(array_filter($view, fn($p) => $p['widget']['name'] === 'off'))[0];
+    same(null, $off['content'], 'a broken answer isn\'t kept');
+    ok(str_contains($off['widget']['pull_error'], 'meta'), 'its reason is kept');
+    same(0, $widgets->PullDue(), 'not due again yet');
+    Clock::$now += 61;
+    Widgets::$fetch = fn() => null; // the app stopped
+    same(2, $widgets->PullDue());
+    same('Read 1', array_values(array_filter($board->View(), fn($p) => $p['widget']['name'] === 'news'))[0]['content']['slides'][0]['title'], 'it keeps what it showed');
+    Widgets::$fetch = null;
+});
+
+// endregion
+
+test('launcher: only an installed window app, found by its own id', function () {
+    global $tmp;
+    Launcher::$userDir = "$tmp/apps";
+    Launcher::$systemDir = "$tmp/opt";
+    @mkdir("$tmp/apps/com.example.clocks", 0700, true);
+    @mkdir("$tmp/apps/com.example.cli", 0700, true);
+    @mkdir("$tmp/apps/com.example.liar", 0700, true);
+    file_put_contents("$tmp/clocks", "#!/bin/sh\n");
+    chmod("$tmp/clocks", 0755);
+    file_put_contents("$tmp/apps/com.example.clocks/installed.json", json_encode(['id' => 'com.example.clocks', 'file' => "$tmp/clocks"]));
+    file_put_contents("$tmp/apps/com.example.cli/installed.json", json_encode(['id' => 'com.example.cli', 'file' => "$tmp/clocks", 'kind' => 'console']));
+    file_put_contents("$tmp/apps/com.example.liar/installed.json", json_encode(['id' => 'com.example.other', 'file' => "$tmp/clocks"]));
+    same("$tmp/clocks", Launcher::File('com.example.clocks'));
+    same(null, Launcher::File('com.example.cli'));
+    same(null, Launcher::File('com.example.liar'));
+    same(null, Launcher::File('../apps/com.example.clocks'));
+    $started = [];
+    Launcher::$start = function (string $file) use (&$started) { $started[] = $file; return true; };
+    Launcher::Open('com.example.clocks', 'Clocks');
+    same(["$tmp/clocks"], $started);
+    try
+    {
+        Launcher::Open('com.example.gone', 'Gone');
+        throw new \LogicException('opened');
+    }
+    catch (\RuntimeException $e)
+    {
+        ok(str_contains($e->getMessage(), 'isn\'t installed'), $e->getMessage());
+    }
+    Launcher::$start = null;
+});
+
+// region over HTTP, with the client
+
+test('http: the router, the window\'s door and the client', function () {
+    global $tmp;
+    $port = 18000 + getmypid() % 1000;
+    $env = ['XEWIDGET_DATA' => "$tmp/http", 'XEWIDGET_OPEN_API' => '1', 'PATH' => getenv('PATH'), 'PHP_CLI_SERVER_WORKERS' => '2'];
+    $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', dirname(__DIR__) . '/public', dirname(__DIR__) . '/public/index.php'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, dirname(__DIR__), $env);
+    try
+    {
+        $base = "http://127.0.0.1:$port";
+        $call = function (string $method, string $path, ?array $body = null, array $headers = []) use ($base) {
+            $ctx = stream_context_create(['http' => ['method' => $method, 'ignore_errors' => true, 'timeout' => 5,
+                'header' => implode("\r\n", array_merge(['Content-Type: application/json'], $headers)), 'content' => $body === null ? '' : json_encode($body)]]);
+            $text = @file_get_contents($base . $path, false, $ctx);
+            preg_match('#\s(\d{3})\s#', $http_response_header[0] ?? '', $m);
+            return [(int)($m[1] ?? 0), json_decode((string)$text, true)];
+        };
+        for ($i = 0; $i < 50 && @file_get_contents("$base/api/settings") === false; $i++)
+            usleep(100_000);
+
+        // The client finds xe-widget through an advert like phpxe-desktop's.
+        $run = "$tmp/run";
+        @mkdir("$run/phpxe-desktop/services", 0700, true);
+        file_put_contents("$run/phpxe-desktop/services/" . XeWidget::ID . '.json', json_encode([
+            'id' => XeWidget::ID, 'name' => 'xe-widget', 'url' => $base, 'secret' => 'test', 'paths' => ['/v1/'], 'pid' => getmypid()]));
+        putenv("XDG_RUNTIME_DIR=$run");
+        $client = XeWidget::Connect('com.example.clocks', 'Clocks', CLOCKS, "$tmp/clocks.key");
+        ok($client !== null, 'connected');
+        same('pending', $client->Status());
+        same(51, strlen(trim(file_get_contents("$tmp/clocks.key"))), 'the key is kept (xw_ + 48 hex)');
+        same('0600', substr(sprintf('%o', fileperms("$tmp/clocks.key")), -4));
+        $client->Html('home', '<b>9:41</b>');
+        Clock::$now = null;
+        try
+        {
+            $client->Html('home', '<meta http-equiv="refresh" content="0">');
+            throw new \LogicException('accepted');
+        }
+        catch (XeWidgetError $e)
+        {
+            ok(in_array($e->type, ['bad_request', 'too_often'], true), $e->type);
+        }
+        $client->Slides('tips', [['title' => 'Hello', 'image' => PIXEL]], 6);
+        same([], $client->Placed());
+
+        // The window's door: POSTs need its header, and /v1 never answers the window's routes.
+        [$status] = $call('POST', '/api/settings', ['columns' => 5]);
+        same(403, $status, 'a POST without X-Xe-Widget');
+        [$status, $apps] = $call('GET', '/api/apps');
+        same(200, $status);
+        $app = $apps['apps'][0];
+        same(['Clocks', 'pending', false], [$app['name'], $app['status'], $app['installed']]);
+        [$status] = $call('POST', "/api/apps/{$app['id']}/status", ['status' => 'allowed'], ['X-Xe-Widget: 1']);
+        same(200, $status);
+        [, $board] = $call('GET', '/api/board');
+        same(2, count($board['available']));
+        same(Board::FRAME_POLICY, $board['frame_policy']);
+        foreach ($board['available'] as $w)
+            same(200, $call('POST', '/api/board/add', ['widget' => $w['id']], ['X-Xe-Widget: 1'])[0]);
+        [, $board] = $call('GET', '/api/board');
+        same(['html', 'slides'], array_map(fn($p) => $p['widget']['kind'], $board['board']));
+        same('<b>9:41</b>', $board['board'][0]['content']['html']);
+        same(6, $board['board'][1]['content']['interval']);
+        same(['home' => '1x1', 'tips' => '2x1'], $client->Placed());
+        [$status, $err] = $call('POST', '/v1/widgets/home', ['html' => 'x'], ['X-Xe-Widget-Key: xw_nope']);
+        same([401, 'unknown_app'], [$status, $err['error']['type']]);
+        [$status] = $call('POST', "/api/placements/{$board['board'][0]['id']}/open", [], ['X-Xe-Widget: 1']);
+        same(422, $status, 'not installed here: it says so');
+        [$status, $page] = $call('GET', '/api/nothing');
+        same(404, $status);
+    }
+    finally
+    {
+        proc_terminate($proc);
+        proc_close($proc);
+        putenv('XDG_RUNTIME_DIR');
+    }
+});
+
+// endregion
+
+echo "\n" . ($failed ? "FAILED: $failed of " . ($passed + $failed) : "OK ($passed tests)") . "\n";
+exit($failed ? 1 : 0);

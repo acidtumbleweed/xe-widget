@@ -1,0 +1,24 @@
+{
+    "name": "acidtumbleweed/xe-widget",
+    "description": "xe-widget: a board of widgets your apps offer (clocks, lists, slideshows), placed and sized by you. A phpxe-desktop app.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "acidtumbleweed/phpxe": "dev-main",
+        "acidtumbleweed/phpxe-desktop": "dev-main"
+    },
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe" },
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe-desktop" }
+    ],
+    "autoload": {
+        "psr-4": { "XeWidget\\": "src/" }
+    },
+    "scripts": {
+        "build": "phpxe build pages build --config=phpxe.json --format=php",
+        "test": "php tests/run.php"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

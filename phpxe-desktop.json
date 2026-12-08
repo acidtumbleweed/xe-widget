@@ -1,0 +1,39 @@
+{
+    "id": "com.acidtumbleweed.xewidget",
+    "name": "xe-widget",
+    "version": "0.1.0",
+    "description": "A board of widgets your apps offer: clocks, lists, slideshows. You choose what goes where and how big.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "start": "/",
+    "php": {
+        "version": ">=8.2",
+        "extensions": ["sqlite3", "json", "mbstring"],
+        "ini": { "memory_limit": "128M" },
+        "workers": 6
+    },
+    "window": {
+        "width": 1040,
+        "height": 720,
+        "minWidth": 420,
+        "minHeight": 360,
+        "icon": "icon.png",
+        "background": "#15171b"
+    },
+    "background": { "tray": true, "autostart": false },
+    "localApi": ["/v1/"],
+    "build": {
+        "mode": "bundled",
+        "protect": "pack",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["*.md", "tests/", "pages/", "composer.lock", "storage/", "dist/", "bin/release.sh", "client/", "docs/"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": {
+        "prompt": true,
+        "categories": ["Utility"]
+    }
+}

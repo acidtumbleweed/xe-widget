@@ -1,0 +1,61 @@
+<layout title="xe-widget" script="board">
+<div class="app">
+    <header class="top">
+        <h1 class="brand"><img src="/icon.png" alt="" width="24" height="24"> xe-widget</h1>
+        <nav class="tabs" role="tablist">
+            <button type="button" role="tab" data-view="board">Board</button>
+            <button type="button" role="tab" data-view="apps">Apps <span class="badge" data-waiting hidden></span></button>
+            <button type="button" role="tab" data-view="settings">Settings</button>
+        </nav>
+        <div class="tools" data-board-tools>
+            <button type="button" data-add>＋ Add a widget</button>
+            <button type="button" data-edit aria-pressed="false">Arrange</button>
+        </div>
+    </header>
+
+    <main class="main" data-main>
+        <section data-pane="board">
+            <p class="arrange-note small muted" data-arrange-note hidden>Drag widgets by their handle to move them, pick a size, or take them off. Click <b>Done</b> when it looks right.</p>
+            <div class="board" data-board></div>
+            <div class="empty" data-empty hidden>
+                <h2>Your board is empty</h2>
+                <p class="muted">Apps that work with xe-widget offer widgets: a clock, a list of things to do, a slideshow of
+                    suggestions. Allow an app under <b>Apps</b>, then add its widgets here. You decide what goes where and how big.</p>
+                <button type="button" class="primary" data-add>＋ Add a widget</button>
+            </div>
+        </section>
+
+        <section data-pane="apps" hidden>
+            <h2 class="pane-title">Apps</h2>
+            <p class="muted small">Apps offer widgets when they run. Nothing an app offers shows until you allow it, and a
+                blocked app's widgets never show. Widgets can't go online, read your files or reach other apps: each one is
+                a drawing the app sends, shown in a closed frame.</p>
+            <div class="apps" data-apps></div>
+        </section>
+
+        <section data-pane="settings" hidden>
+            <h2 class="pane-title">Settings</h2>
+            <form class="settings" data-settings>
+                <label class="field">Columns <input type="number" name="columns" min="2" max="8" required></label>
+                <label class="field">Cell size (pixels) <input type="number" name="cell" min="100" max="320" step="10" required></label>
+                <label class="field check" data-autostart-row hidden><input type="checkbox" name="autostart"> Start xe-widget when I sign in (it waits in the tray; click it to see the board)</label>
+                <p class="small muted" data-not-desktop hidden>Starting at sign-in is for the installed app.</p>
+                <div><button type="submit" class="primary">Save</button></div>
+            </form>
+            <p class="small muted">Its data: <code data-data-dir></code></p>
+        </section>
+    </main>
+
+    <div class="modal" data-add-dialog hidden>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
+            <header>
+                <h2 id="add-title">Add a widget</h2>
+                <button type="button" class="close" data-close aria-label="Close">✕</button>
+            </header>
+            <div class="dialog-body" data-available></div>
+        </div>
+    </div>
+
+    <div class="toast" data-toast hidden></div>
+</div>
+</layout>
