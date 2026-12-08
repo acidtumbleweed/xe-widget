@@ -110,6 +110,16 @@ final class Widgets
     }
 
     /**
+     * A page of the widget's own app to open it at ("/#/watch/5", "/notes?id=3"), or null when it isn't one: a path
+     * only (never another host: no "//" at the start), no backslash, spaces or control characters, up to 500 bytes. The
+     * app's launcher checks the same (phpxe-desktop's --phpxe-page).
+     */
+    public static function Page(mixed $page): ?string
+    {
+        return is_string($page) && strlen($page) <= 500 && preg_match('~^/(?!/)[^\s\\\\\x00-\x1f\x7f]*$~', $page) ? $page : null;
+    }
+
+    /**
      * Content for a widget of $kind, checked and reduced to what xe-widget keeps. Throws ApiError (bad_request,
      * too_large) when it breaks a rule.
      */
@@ -150,11 +160,19 @@ final class Widgets
                     if (!preg_match('~^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$~', $image))
                         throw new ApiError('bad_request', 'Slide ' . ($i + 1) . '\'s picture is a data: URL of a PNG, JPEG, GIF or WebP (never an address: the board doesn\'t go online).', 422);
                 }
+                $open = $s['open'] ?? true;
+                $page = null;
+                if (is_string($open))
+                {
+                    $page = self::Page($open) ?? throw new ApiError('bad_request', 'Slide ' . ($i + 1) . '\'s "open" is true, false or a page of your app, such as "/#/watch/5".', 422);
+                    $open = true;
+                }
                 $slide = [
                     'title' => trim(mb_substr((string)($s['title'] ?? ''), 0, 120)),
                     'text' => trim(mb_substr((string)($s['text'] ?? ''), 0, 400)),
                     'image' => $image,
-                    'open' => (bool)($s['open'] ?? true),
+                    'open' => (bool)$open,
+                    'page' => $page,
                 ];
                 if ($slide['title'] === '' && $slide['text'] === '' && $image === '')
                     throw new ApiError('bad_request', 'Slide ' . ($i + 1) . ' is empty: give it a title, text or a picture.', 422);

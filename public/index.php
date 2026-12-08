@@ -15,7 +15,7 @@
  *   GET  /start                  phpxe-desktop's background.onStart: opens every widget's window (Desk::Sync)
  *   GET  /api/board, /api/apps, /api/settings, /api/placements/{id}   (/start, /api/board and /api/apps also look for
  *        apps on this computer that offer widgets in their installed.json: Scan)
- *   POST /api/board/add {widget, size?}, /api/board/order {ids}, /api/placements/{id}/remove|size|slides|open|move|place,
+ *   POST /api/board/add {widget, size?}, /api/board/order {ids}, /api/placements/{id}/remove|size|slides|open {page?}|move|place,
  *        /api/apps/{id}/status|delete, /api/settings {columns?, cell?, autostart?}, /api/screen {x, y, width, height}
  *   POSTs need header X-Xe-Widget: 1 and a local Host.
  *
@@ -248,7 +248,9 @@ if ($method === 'POST' && str_starts_with($path, '/api/'))
                 $p = $board->Placement($id);
                 if ($p['app_status'] !== 'allowed')
                     json_out(['error' => 'Its app isn\'t allowed.'], 403);
-                Launcher::Open($p['app_slug'], $p['app_name']);
+                // At a page of that app when the widget names one (a slide's "open", data-open="/…", xeWidget.open('/…')).
+                $page = isset($b['page']) && $b['page'] !== '' ? (Widgets::Page($b['page']) ?? throw new \InvalidArgumentException('That isn\'t a page of the app.')) : null;
+                Launcher::Open($p['app_slug'], $p['app_name'], $page);
                 json_out(['ok' => true]);
             case ($id = $routeId('~^/api/apps/(\d+)/status$~')) !== null:
                 $apps->SetStatus($id, (string)($b['status'] ?? ''));

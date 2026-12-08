@@ -3,8 +3,8 @@
 //
 // An html widget is the app's own drawing, shown in a frame with sandbox="allow-scripts" (no same-origin: it can't
 // reach this page, its storage or /api) under FRAME_POLICY (nothing from the network). The one thing it may ask is to
-// open its app: window.parent.postMessage({xeWidget: 'open'}, '*'), honoured only from that widget's own frame and only
-// for its own app. A frame that tries to load another page is put back, and stopped after a few tries. Slides are
+// open its app, optionally at one of its pages: window.parent.postMessage({xeWidget: 'open', page: '/…'}, '*'), honoured
+// only from that widget's own frame and only for its own app (the page is checked by the server). A frame that tries to load another page is put back, and stopped after a few tries. Slides are
 // drawn here with textContent; every app string goes through el().
 
 export async function post(url, body) {
@@ -48,8 +48,8 @@ export function frameDoc(content, policy) {
   const base = `:root{color-scheme:light dark;--xw-text:${v('--text')};--xw-muted:${v('--muted')};--xw-accent:${v('--accent')};--xw-bg:${v('--tile')};--xw-line:${v('--line')}}
 html,body{margin:0;height:100%;background:transparent;color:var(--xw-text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Ubuntu,Cantarell,sans-serif;overflow:hidden}
 [data-open]{cursor:pointer}`;
-  const helper = `window.xeWidget={open:function(){parent.postMessage({xeWidget:'open'},'*')}};
-document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-open]'))window.xeWidget.open()});`;
+  const helper = `window.xeWidget={open:function(page){parent.postMessage({xeWidget:'open',page:typeof page==='string'?page:''},'*')}};
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-open]');if(t)window.xeWidget.open(t.getAttribute('data-open'))});`;
   const esc = (s) => s.replace(/<\/(style)/gi, '<\\/$1');
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy.replace(/"/g, '&quot;')}">`
     + `<style>${base}</style><style>${esc(content.css || '')}</style><script>${helper}</script></head><body>${content.html}</body></html>`;
@@ -88,8 +88,8 @@ export function drawSlides(tile, p, { open, held = () => false }) {
     const b = el('div', { class: 'slide' + (i === 0 ? ' on' : '') + (s.image ? ' has-image' : '') + (s.open ? ' can-open' : ''), role: s.open ? 'button' : null, tabindex: s.open ? '0' : null,
       title: s.open ? `Open ${p.widget.app_name}` : null, 'aria-hidden': i === 0 ? null : 'true' }, parts);
     if (s.open) {
-      b.addEventListener('click', () => open(p));
-      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(p); } });
+      b.addEventListener('click', () => open(p, s.page));
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(p, s.page); } });
     }
     return b;
   });

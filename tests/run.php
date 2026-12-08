@@ -174,6 +174,16 @@ test('slides: pictures only as data: URLs, speed kept within the rules', functio
     refused(fn() => Widgets::Content('slides', ['slides' => array_fill(0, Widgets::MAX_SLIDES + 1, ['title' => 'a'])]), 'bad_request');
 });
 
+test('pages: a widget may open its app at one of the app\'s own pages, nothing else', function () {
+    foreach (['/', '/#/watch/5', '/notes?id=3&x=%20y', '/a/b#c'] as $ok)
+        same($ok, Widgets::Page($ok), $ok);
+    foreach (['', 'watch/5', '//evil.example/x', 'https://evil.example/', '/a b', "/a\nb", '/\\evil', '/' . str_repeat('a', 500), 5, null, ['/x']] as $bad)
+        same(null, Widgets::Page($bad), json_encode($bad));
+    $c = Widgets::Content('slides', ['slides' => [['title' => 'A', 'open' => '/#/watch/5'], ['title' => 'B'], ['title' => 'C', 'open' => false]]]);
+    same([[true, '/#/watch/5'], [true, null], [false, null]], array_map(fn($s) => [$s['open'], $s['page']], $c['slides']));
+    refused(fn() => Widgets::Content('slides', ['slides' => [['title' => 'A', 'open' => 'https://evil.example/']]]), 'bad_request');
+});
+
 test('push: only declared widgets, at most every couple of seconds', function () {
     [, $apps, $widgets] = fresh();
     $r = $apps->Hello(['app' => 'com.example.clocks', 'name' => 'Clocks', 'widgets' => CLOCKS], null);
@@ -329,6 +339,12 @@ test('launcher: only an installed window app, found by its own id', function () 
     Launcher::$start = function (string $file) use (&$started) { $started[] = $file; return true; };
     Launcher::Open('com.example.clocks', 'Clocks');
     same(["$tmp/clocks"], $started);
+    $args = null;
+    Launcher::$start = function (string $file, array $a) use (&$args) { $args = $a; return true; };
+    Launcher::Open('com.example.clocks', 'Clocks', '/#/watch/5');
+    same(['--phpxe-page=/#/watch/5'], $args, 'at a page of the app');
+    Launcher::Open('com.example.clocks', 'Clocks', '//evil.example/');
+    same([], $args, 'never another host');
     try
     {
         Launcher::Open('com.example.gone', 'Gone');
@@ -553,6 +569,8 @@ test('http: the router, the window\'s door and the client', function () {
         same([401, 'unknown_app'], [$status, $err['error']['type']]);
         [$status] = $call('POST', "/api/placements/{$board['board'][0]['id']}/open", [], ['X-Xe-Widget: 1']);
         same(422, $status, 'not installed here: it says so');
+        [$status, $err] = $call('POST', "/api/placements/{$board['board'][0]['id']}/open", ['page' => '//evil.example/'], ['X-Xe-Widget: 1']);
+        same([422, 'That isn\'t a page of the app.'], [$status, $err['error']], 'only a page of its own app');
         // Each widget's own window: its page, what it shows, where it's put.
         $pid = $board['board'][0]['id'];
         $page = @file_get_contents("$base/w/$pid");

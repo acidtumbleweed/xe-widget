@@ -173,11 +173,11 @@ function setWaiting(n) {
 }
 
 const lastOpen = new Map();
-async function openApp(p) {
+async function openApp(p, page) {
   const now = Date.now();
   if (now - (lastOpen.get(p.id) ?? 0) < 2500) return;
   lastOpen.set(p.id, now);
-  try { await post(`/api/placements/${p.id}/open`); toast(`Opening ${p.widget.app_name}…`); } catch (e) { toast(e.message, true); }
+  try { await post(`/api/placements/${p.id}/open`, { page: typeof page === 'string' ? page : '' }); toast(`Opening ${p.widget.app_name}…`); } catch (e) { toast(e.message, true); }
 }
 
 // Only a widget's own frame may ask, and only to open its own app.
@@ -186,7 +186,7 @@ window.addEventListener('message', (e) => {
   for (const [id, t] of tiles) {
     if (t.frame && t.frame.contentWindow === e.source) {
       const p = state?.board.find((x) => x.id === id);
-      if (p) openApp(p);
+      if (p) openApp(p, e.data.page);
       return;
     }
   }

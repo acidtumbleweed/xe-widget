@@ -10,7 +10,7 @@ namespace XeWidget;
  */
 final class Launcher
 {
-    /** Tests replace this: fn(string $file): bool. */
+    /** Tests replace this: fn(string $file, array $args): bool. */
     public static ?\Closure $start = null;
     /** Tests point these somewhere else. */
     public static ?string $userDir = null;
@@ -40,18 +40,23 @@ final class Launcher
         return array_values(array_filter([self::$userDir ?? (getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share') . '/phpxe-desktop/apps', self::$systemDir], fn($d) => $d !== ''));
     }
 
-    /** Starts (or shows) app $id. Throws \RuntimeException with what to tell the person. */
-    public static function Open(string $id, string $name): void
+    /**
+     * Starts (or shows) app $id, at $page when given (a page of that app, checked by Widgets::Page: phpxe-desktop's
+     * --phpxe-page; a running app's window goes there; apps built before phpxe-desktop 0.5.12 ignore it and just open).
+     * Throws \RuntimeException with what to tell the person.
+     */
+    public static function Open(string $id, string $name, ?string $page = null): void
     {
         $file = self::File($id) ?? throw new \RuntimeException("$name isn't installed on this computer, so xe-widget can't open it.");
+        $args = $page !== null && Widgets::Page($page) !== null ? ["--phpxe-page=$page"] : [];
         if (self::$start)
         {
-            if (!(self::$start)($file))
+            if (!(self::$start)($file, $args))
                 throw new \RuntimeException("$name couldn't be started.");
             return;
         }
         $null = ['file', '/dev/null', 'r+'];
-        $argv = is_executable('/usr/bin/setsid') || is_executable('/bin/setsid') ? ['setsid', '-f', $file] : [$file];
+        $argv = is_executable('/usr/bin/setsid') || is_executable('/bin/setsid') ? ['setsid', '-f', $file, ...$args] : [$file, ...$args];
         $p = @proc_open($argv, [0 => $null, 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, self::Env());
         if (!is_resource($p))
             throw new \RuntimeException("$name couldn't be started.");

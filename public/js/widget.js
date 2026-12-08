@@ -24,10 +24,10 @@ function note(text, bad = false) {
 }
 
 let lastOpen = 0;
-async function openApp() {
+async function openApp(page) {
   if (Date.now() - lastOpen < 2500) return;
   lastOpen = Date.now();
-  try { await post(`/api/placements/${id}/open`); } catch (e) { flash(e.message); }
+  try { await post(`/api/placements/${id}/open`, { page: typeof page === 'string' ? page : '' }); } catch (e) { flash(e.message); }
 }
 
 function flash(text) {
@@ -47,7 +47,7 @@ function draw() {
   drawn = { key: keyOf(p) };
   desk.classList.remove('paused');
   if (!p.content) body.replaceChildren(waitingNote(p, openApp));
-  else if (p.widget.kind === 'slides') Object.assign(drawn, drawSlides(desk, p, { open: openApp, held: () => !menu.hidden }));
+  else if (p.widget.kind === 'slides') Object.assign(drawn, drawSlides(desk, p, { open: (_, page) => openApp(page), held: () => !menu.hidden }));
   else Object.assign(drawn, drawHtml(body, p, data.frame_policy));
   // drawSlides puts its slides on the card itself: keep the handle and the menu above them.
   const slides = desk.querySelector(':scope > .slides');
@@ -139,7 +139,7 @@ phpxe?.on('window.moved', (at) => {
 
 // Only this widget's own frame may ask, and only to open its own app.
 window.addEventListener('message', (e) => {
-  if (e.data && e.data.xeWidget === 'open' && drawn?.frame && e.source === drawn.frame.contentWindow) openApp();
+  if (e.data && e.data.xeWidget === 'open' && drawn?.frame && e.source === drawn.frame.contentWindow) openApp(e.data.page);
 });
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) draw(); });

@@ -36,10 +36,11 @@ manifest `background.autostart` stays **false** (the person turns it on in Setti
   `data:image/(png|jpeg|gif|webp)`. Every app string in the window goes through `el()` (textContent), never innerHTML.
   The page itself has no script-src policy because srcdoc frames inherit it (their inline scripts must run).
 - **Opening an app**: the one action a widget may ask for (`postMessage({xeWidget: 'open'})`, accepted only when
-  `e.source` is that tile's frame; slides with `open`): POST /api/placements/{id}/open → `Launcher::Open` with the
+  `e.source` is that tile's frame; slides with `open`): POST /api/placements/{id}/open {page?} → `Launcher::Open` with the
   widget's app id from the database → its installed.json file (user dir, then /opt; console apps refused), started
-  with `setsid -f` and the environment minus PHPXE_* and our bundled PHP's settings. Never a path, URL or command from
-  content.
+  with `setsid -f` and the environment minus PHPXE_* and our bundled PHP's settings. The one thing content may add is
+  a page of that same app (`Widgets::Page`: a path only, checked again by the launcher) → `--phpxe-page=<page>`. Never a
+  file, URL or command from content.
 - **Client** for PHP apps = `client/XeWidget.php` (one file apps copy; needs phpxe-desktop's `LocalApi`). Keep it in
   step with the API and the README table.
 - Tests (must stay green): `composer test` (compiles pages/ first, then tests/run.php: temp databases, `Clock::$now`, `Widgets::$fetch`,

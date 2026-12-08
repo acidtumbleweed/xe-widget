@@ -20,7 +20,8 @@ use Phpxe\Desktop\LocalApi;
  *
  * Kinds: `html` = your own drawing (any HTML, CSS and inline script, with pictures and fonts inside it as data: URLs:
  * the board shows it in a sandboxed frame with no network). Clicking an element marked data-open (or calling
- * xeWidget.open() from its script) opens your app. `slides` = a list of {title, text, image, open} that xe-widget draws
+ * xeWidget.open() from its script) opens your app; data-open="/page" (or xeWidget.open('/page')) opens it at that page.
+ * `slides` = a list of {title, text, image, open (true, false or "/page")} that xe-widget draws
  * and turns over; the person picks how fast. `sizes` = which of 1x1 2x1 1x2 2x2 3x1 3x2 4x1 4x2 4x3 (columns x rows)
  * the person may choose; the first is where it starts.
  *
