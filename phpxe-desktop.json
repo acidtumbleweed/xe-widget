@@ -1,7 +1,7 @@
 {
     "id": "com.acidtumbleweed.xewidget",
     "name": "xe-widget",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Widgets on your desktop that your apps offer: clocks, lists, slideshows. You choose which, where and how big.",
     "docroot": "public",
     "entry": "public/index.php",
